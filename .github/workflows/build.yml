@@ -1,0 +1,89 @@
+name: Build OpenWrt EN7523
+
+on:
+workflow_dispatch:
+push:
+branches: [main]
+paths:
+  - 'diffconfig'
+  - '.github/workflows/build.yml'
+
+jobs:
+build:
+runs-on: ubuntu-24.04
+steps:
+  - name: Checkout builder repo
+    uses: actions/checkout@v4
+
+  - name: Install build prerequisites
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y \
+        build-essential libncurses-dev gawk gettext libssl-dev \
+        xsltproc wget unzip rsync python3 file ccache git
+
+  - name: Clone OpenWrt at exact local commit
+    run: |
+      git init openwrt
+      cd openwrt
+      git remote add origin https://git.openwrt.org/openwrt/openwrt.git
+      git fetch --depth 1 origin b4e9ce1383
+      git checkout FETCH_HEAD
+
+  - name: Restore dl and ccache
+    uses: actions/cache@v4
+    with:
+      path: |
+        openwrt/dl
+        ~/.cache/ccache
+      key: openwrt-en7523-b4e9ce1383-${{ hashFiles('diffconfig') }}
+      restore-keys: |
+        openwrt-en7523-b4e9ce1383-
+
+  - name: Apply diffconfig and update feeds
+    working-directory: openwrt
+    env:
+      CC: ""
+      CXX: ""
+      HOSTCC: ""
+      HOSTCXX: ""
+    run: |
+      unset CC CXX HOSTCC HOSTCXX
+      cp ../diffconfig .config
+      ./scripts/feeds update -a
+      ./scripts/feeds install -a
+      make defconfig
+
+  - name: Build toolchain
+    working-directory: openwrt
+    env:
+      CC: ""
+      CXX: ""
+      HOSTCC: ""
+      HOSTCXX: ""
+      acx_cv_cc_gcc_supports_ada: "no"
+    run: |
+      unset CC CXX HOSTCC HOSTCXX
+      make -j4 toolchain/install 2>&1 | tee /tmp/toolchain.log
+
+  - name: Compile EN7523 kernel
+    working-directory: openwrt
+    env:
+      CC: ""
+      CXX: ""
+      HOSTCC: ""
+      HOSTCXX: ""
+    run: |
+      unset CC CXX HOSTCC HOSTCXX
+      make -j4 target/linux/compile 2>&1 | tee /tmp/kernel.log
+
+  - name: Upload logs and outputs
+    if: always()
+    uses: actions/upload-artifact@v4
+    with:
+      name: openwrt-en7523-outputs
+      path: |
+        /tmp/toolchain.log
+        /tmp/kernel.log
+        openwrt/bin/targets/airoha/en7523/
+      if-no-files-found: warn
