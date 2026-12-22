@@ -84,7 +84,10 @@ jobs:
           HOSTCXX: ""
         run: |
           unset CC CXX HOSTCC HOSTCXX
-          make -j4 target/linux/compile 2>&1 | tee /tmp/kernel.log
+          make -j4 target/linux/compile 2>&1 | tee /tmp/kernel.log || {
+            echo "Retrying with -j1 V=sc to capture exact failure..."
+            make -j1 V=sc target/linux/compile 2>&1 | tee -a /tmp/kernel.log
+          }
 
       - name: Upload logs and outputs
         if: always()
@@ -94,5 +97,6 @@ jobs:
           path: |
             /tmp/toolchain.log
             /tmp/kernel.log
+            openwrt/logs/
             **/bin/targets/airoha/en7523/**
           if-no-files-found: warn
