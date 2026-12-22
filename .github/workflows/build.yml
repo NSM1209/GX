@@ -84,10 +84,14 @@ jobs:
           HOSTCXX: ""
         run: |
           unset CC CXX HOSTCC HOSTCXX
-          make -j4 target/linux/compile 2>&1 | tee /tmp/kernel.log || {
-            echo "Retrying with -j1 V=sc to capture exact failure..."
+          if ! make -j4 target/linux/compile 2>&1 | tee /tmp/kernel.log; then
+            echo "=== OpenWrt logs directory ==="
+            find logs -type f 2>/dev/null || true
+            echo "=== Tail of failing target/linux logs ==="
+            find logs/target/linux -name '*.txt' -o -name '*.log' 2>/dev/null | head -n 5 | xargs -r tail -n 80
+            echo "=== Verbose single-thread retry ==="
             make -j1 V=sc target/linux/compile 2>&1 | tee -a /tmp/kernel.log
-          }
+          fi
 
       - name: Upload logs and outputs
         if: always()
