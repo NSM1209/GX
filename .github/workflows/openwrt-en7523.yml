@@ -1,0 +1,84 @@
+name: Build OpenWrt EN7523
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'Make parallelism (keep <= 4 on standard runners)'
+        required: false
+        default: '4'
+  push:
+    branches: [main]
+    paths:
+      - '.config'
+      - 'target/linux/airoha/**'
+      - 'toolchain/gcc/**'
+      - '.github/workflows/openwrt-en7523.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout OpenWrt
+        uses: actions/checkout@v4
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang lld llvm libncurses-dev gawk gettext \
+            libssl-dev xsltproc wget unzip rsync python3 file ccache
+
+      - name: Restore dl and ccache caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            dl
+            ~/.cache/ccache
+          key: openwrt-en7523-gcc15-${{ hashFiles('.config', 'toolchain/gcc/patches-15.x/**') }}
+          restore-keys: |
+            openwrt-en7523-gcc15-
+
+      - name: Prepare config and feeds
+        env:
+          CC: ""
+          CXX: ""
+          HOSTCC: ""
+          HOSTCXX: ""
+        run: |
+          unset CC CXX HOSTCC HOSTCXX
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          make defconfig
+
+      - name: Build toolchain
+        env:
+          CC: ""
+          CXX: ""
+          HOSTCC: ""
+          HOSTCXX: ""
+          acx_cv_cc_gcc_supports_ada: "no"
+        run: |
+          unset CC CXX HOSTCC HOSTCXX
+          make -j${{ inputs.jobs || '4' }} toolchain/install 2>&1 | tee /tmp/toolchain.log
+
+      - name: Compile EN7523 target kernel
+        env:
+          CC: ""
+          CXX: ""
+          HOSTCC: ""
+          HOSTCXX: ""
+        run: |
+          unset CC CXX HOSTCC HOSTCXX
+          make -j${{ inputs.jobs || '4' }} target/linux/compile 2>&1 | tee /tmp/kernel.log
+
+      - name: Upload build logs and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-en7523-outputs
+          path: |
+            /tmp/toolchain.log
+            /tmp/kernel.log
+            bin/targets/airoha/en7523/
+          if-no-files-found: warn
